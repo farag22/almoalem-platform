@@ -2,13 +2,28 @@ name: Keep Supabase Alive
 
 on:
   schedule:
-    - cron: '0 */12 * * *'
+    - cron: '13 */12 * * *'
   workflow_dispatch:
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Send Ping
+      - name: Ping teacher platform (gfrbxmjpipfhkpkhyosg)
         run: |
-          curl -I "https://gfrbxmjpipfhkpkhyosg.supabase.co"
+          # Real API request so Supabase counts the project as active and does
+          # not auto-pause it. A bare host ping does NOT count (learned Dec 6:
+          # the teacher platform was paused while its keep-alive kept pinging).
+          # Any HTTP response means the project is up; we fail only when it does
+          # not respond at all (paused projects disappear from DNS), so the
+          # failure email stays a reliable "project is down" alarm.
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30               -H "apikey: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdmcmJ4bWpwaXBmaGtwa2h5b3NnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3NTgwNzEsImV4cCI6MjA5NjMzNDA3MX0.SlaggEwMZqTZ_KwPXvCdqrl_L9YfZnqumEdDF6ENzog"               -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdmcmJ4bWpwaXBmaGtwa2h5b3NnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA3NTgwNzEsImV4cCI6MjA5NjMzNDA3MX0.SlaggEwMZqTZ_KwPXvCdqrl_L9YfZnqumEdDF6ENzog"               "https://gfrbxmjpipfhkpkhyosg.supabase.co/rest/v1/teachers?select=id&limit=1") || code=000
+            echo "attempt ${attempt}: HTTP ${code}"
+            if [ "${code}" != "000" ]; then
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "PROJECT DOWN (likely paused): restore it at https://supabase.com/dashboard then re-run this workflow."
+          exit 1
