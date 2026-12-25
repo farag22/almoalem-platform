@@ -33,12 +33,13 @@ export default function AttendancePage() {
   const [date, setDate] = useState(today)
   const [loading, setLoading] = useState(true)
   const [savingKey, setSavingKey] = useState(null)
+  const [bulkSaving, setBulkSaving] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [printOpen, setPrintOpen] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!teacherId) return
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       const [sRes, gRes] = await Promise.all([
         supabase
@@ -148,34 +149,64 @@ export default function AttendancePage() {
   }
 
   const markAll = async (status) => {
-    if (!window.confirm(`تأكيد تسجيل «${ATTENDANCE_STATUS[status].label}» لكل الطلاب الظاهرين؟`)) return
-    for (const s of filteredStudents) {
-      setRecords((r) => ({ ...r, [s.id]: status }))
-    }
-    for (const s of filteredStudents) {
-      const existing = await supabase
-        .from('attendance')
-        .select('id')
-        .eq('student_id', s.id)
-        .eq('session_date', date)
-        .maybeSingle()
+    if (bulkSaving || filteredStudents.length === 0) return
+    setBulkSaving(true)
+    const previous = { ...records }
+    const optimistic = { ...records }
+    filteredStudents.forEach((s) => {
+      optimistic[s.id] = status
+    })
+    setRecords(optimistic)
 
-      if (existing.data) {
-        await supabase.from('attendance').update({ status }).eq('id', existing.data.id)
-      } else {
-        await supabase.from('attendance').insert([{
-          student_id: s.id,
-          session_date: date,
-          date: date,
-          status,
-          teacher_id: teacherId,
-          user_id: teacherId,
-          group_id: s.group_id || null,
-        }])
+    let failed = 0
+    try {
+      for (const s of filteredStudents) {
+        const { data: existing, error: findError } = await supabase
+          .from('attendance')
+          .select('id')
+          .eq('student_id', s.id)
+          .eq('session_date', date)
+          .maybeSingle()
+
+        if (findError) {
+          failed += 1
+          continue
+        }
+
+        const { error } = existing
+          ? await supabase.from('attendance').update({ status }).eq('id', existing.id)
+          : await supabase.from('attendance').insert([{
+              student_id: s.id,
+              session_date: date,
+              date: date,
+              status,
+              teacher_id: teacherId,
+              user_id: teacherId,
+              group_id: s.group_id || null,
+            }])
+
+        if (error) failed += 1
       }
+
+      const done = filteredStudents.length - failed
+      if (failed === 0) {
+        toast(`تم تسجيل ${done} ${done === 1 ? 'طالب' : 'طلاب'} كـ«${ATTENDANCE_STATUS[status].label}»`)
+      } else if (done === 0) {
+        setRecords(previous)
+        toast('تعذر الحفظ، جرّب تاني', 'error')
+      } else {
+        toast(`تم تسجيل ${done} وحصل خطأ في ${failed} — جرّب تاني`, 'error')
+      }
+
+      // تحديث هادئ للبيانات بدون سبينر يغطي الصفحة
+      await load(true)
+    } catch (err) {
+      console.error('Bulk attendance error:', err)
+      setRecords(previous)
+      toast('تعذر الحفظ، جرّب تاني', 'error')
+    } finally {
+      setBulkSaving(false)
     }
-    toast(`تم تسجيل ${filteredStudents.length} طالب كـ«${ATTENDANCE_STATUS[status].label}»`)
-    load()
   }
 
   const shiftDay = (delta) => {
@@ -289,15 +320,15 @@ export default function AttendancePage() {
             ))}
           </select>
           <div className="grid grid-cols-3 gap-2 w-full sm:w-auto">
-            <button onClick={() => markAll('present')} className="btn-success text-xs py-2 px-2 flex items-center justify-center gap-1">
+            <button onClick={() => markAll('present')} disabled={bulkSaving} className="btn-success text-xs py-2 px-2 flex items-center justify-center gap-1 disabled:opacity-60">
               <Check className="h-3.5 w-3.5" />
-              الكل حاضر
+              {bulkSaving ? 'جاري الحفظ…' : 'الكل حاضر'}
             </button>
-            <button onClick={() => markAll('absent')} className="btn-danger text-xs py-2 px-2 flex items-center justify-center gap-1">
+            <button onClick={() => markAll('absent')} disabled={bulkSaving} className="btn-danger text-xs py-2 px-2 flex items-center justify-center gap-1 disabled:opacity-60">
               <X className="h-3.5 w-3.5" />
               الكل غائب
             </button>
-            <button onClick={() => markAll('late')} className="bg-amber-500 hover:bg-amber-600 btn text-white text-xs py-2 px-2 flex items-center justify-center gap-1">
+            <button onClick={() => markAll('late')} disabled={bulkSaving} className="bg-amber-500 hover:bg-amber-600 btn text-white text-xs py-2 px-2 flex items-center justify-center gap-1 disabled:opacity-60">
               <Clock className="h-3.5 w-3.5" />
               متأخر
             </button>

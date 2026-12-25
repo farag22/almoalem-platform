@@ -22,6 +22,15 @@ export default function TeacherLogin() {
     setLoading(true)
 
     try {
+      if (mode === 'forgot') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/reset-password`,
+        })
+        if (error) throw error
+        setMessage('لو البريد مسجل عندنا، هتلاقي رسالة فيها لينك إعادة تعيين كلمة المرور. افتح اللينك وحدد كلمة مرور جديدة.')
+        return
+      }
+
       if (mode === 'signup') {
         const { data, error } = await supabase.auth.signUp({
           email,
@@ -113,12 +122,18 @@ export default function TeacherLogin() {
 
           <div className="mb-6">
             <h2 className="text-2xl font-extrabold text-slate-800">
-              {mode === 'login' ? 'تسجيل دخول المعلم' : 'إنشاء حساب معلم'}
+              {mode === 'login'
+                ? 'تسجيل دخول المعلم'
+                : mode === 'signup'
+                  ? 'إنشاء حساب معلم'
+                  : 'استعادة كلمة المرور'}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               {mode === 'login'
                 ? 'أدخل بريدك الإلكتروني وكلمة المرور للمتابعة'
-                : 'أنشئ حسابك ليبدأ استخدام المنصة'}
+                : mode === 'signup'
+                  ? 'أنشئ حسابك ليبدأ استخدام المنصة'
+                  : 'اكتب بريدك الإلكتروني وهنبعتلك لينك لتعيين كلمة مرور جديدة'}
             </p>
           </div>
 
@@ -155,6 +170,7 @@ export default function TeacherLogin() {
               </div>
             </div>
 
+            {mode !== 'forgot' && (
             <div>
               <label className="label">كلمة المرور</label>
               <div className="relative">
@@ -177,6 +193,23 @@ export default function TeacherLogin() {
                 </button>
               </div>
             </div>
+            )}
+
+            {mode === 'login' && (
+              <div className="text-left">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot')
+                    setError('')
+                    setMessage('')
+                  }}
+                  className="text-sm font-semibold text-primary-600 hover:underline"
+                >
+                  نسيت كلمة المرور؟
+                </button>
+              </div>
+            )}
 
             {error && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
@@ -197,10 +230,15 @@ export default function TeacherLogin() {
                   <LogIn className="h-5 w-5" />
                   تسجيل الدخول
                 </>
-              ) : (
+              ) : mode === 'signup' ? (
                 <>
                   <UserPlus className="h-5 w-5" />
                   إنشاء الحساب
+                </>
+              ) : (
+                <>
+                  <Mail className="h-5 w-5" />
+                  إرسال لينك إعادة التعيين
                 </>
               )}
             </button>
@@ -221,9 +259,23 @@ export default function TeacherLogin() {
                   إنشاء حساب جديد
                 </button>
               </>
-            ) : (
+            ) : mode === 'signup' ? (
               <>
                 لديك حساب بالفعل؟{' '}
+                <button
+                  onClick={() => {
+                    setMode('login')
+                    setError('')
+                    setMessage('')
+                  }}
+                  className="font-bold text-primary-600 hover:underline"
+                >
+                  تسجيل الدخول
+                </button>
+              </>
+            ) : (
+              <>
+                تذكرت كلمة المرور؟{' '}
                 <button
                   onClick={() => {
                     setMode('login')

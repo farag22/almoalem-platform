@@ -10,6 +10,7 @@ export default function QuizzesPage() {
 
   const [activeTab, setActiveTab] = useState('absence') // 'absence' | 'payments' | 'certificate'
   const [absentStudents, setAbsentStudents] = useState([])
+  const [unmarkedCount, setUnmarkedCount] = useState(0)
   const [lateStudents, setLateStudents] = useState([])
   const [groups, setGroups] = useState([])
   const [selectedGroup, setSelectedGroup] = useState('')
@@ -25,6 +26,8 @@ export default function QuizzesPage() {
   }, [teacherId])
 
   const fetchGroupsAndData = async () => {
+    const today = new Date().toISOString().slice(0, 10)
+
     // جلب المجاميع
     const { data: groupsData } = await supabase
       .from('groups')
@@ -36,19 +39,60 @@ export default function QuizzesPage() {
       setSelectedGroup(groupsData[0].id)
     }
 
-    // جلب الطلاب الغائبين (مثال تجريبي من سجل الحضور أو الطلاب)
-    // يمكن ربطها لاحقاً بجدول الحضور الفعلي
     const { data: studentsData } = await supabase
       .from('students')
       .select('id, student_name, phone, parent_phone, group_id')
       .eq('teacher_id', teacherId)
 
-    if (studentsData) {
-      // محاكاة فرز بعض الطلاب للغياب والمصاريف المتأخرة لتسهيل العرض الميداني
-      setAbsentStudents(studentsData.slice(0, 3))
-      setLateStudents(studentsData.slice(2, 5))
+    if (!studentsData) return
+
+    // الحضور المسجل اليوم فعلياً (بدل التخمين)
+    const { data: attendanceData } = await supabase
+      .from('attendance')
+      .select('student_id, status')
+      .eq('teacher_id', teacherId)
+      .eq('session_date', today)
+
+    const statusToday = new Map((attendanceData ?? []).map((a) => [a.student_id, a.status]))
+
+    // الغائب = من سُجّل غيابه اليوم فقط. من لم يُسجّل حضوره لا يُعد غائباً
+    setAbsentStudents(
+      studentsData.filter((s) => statusToday.get(s.id) === 'absent')
+    )
+    setUnmarkedCount(studentsData.filter((s) => !statusToday.has(s.id)).length)
+
+    // المصاريف المتأخرة = الطالب الذي لم يكمل سداد قيمة مجموعته
+    const groupList = groupsData ?? []
+    const groupById = (id) => groupList.find((g) => g.id === id)
+    const groupPrice = (g) => {
+      if (!g) return 0
+      return g.subscription_type === 'monthly'
+        ? Number(g.monthly_price || 0)
+        : Number(g.session_price || 0)
     }
+
+    const { data: paymentsData } = await supabase
+      .from('payments')
+      .select('student_id, amount, notes')
+
+    const paidByStudent = new Map()
+    ;(paymentsData ?? []).forEach((p) => {
+      if (p.notes !== 'تم الدفع') return
+      paidByStudent.set(p.student_id, (paidByStudent.get(p.student_id) || 0) + Number(p.amount || 0))
+    })
+
+    setLateStudents(
+      studentsData.filter((s) => {
+        const expected = groupPrice(groupById(s.group_id))
+        if (expected <= 0) return false
+        return (paidByStudent.get(s.id) || 0) < expected
+      })
+    )
   }
+
+  // صياغة عدد عربية سليمة
+  const countLabel = (n, one, two, few, many) =>
+    n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? few : many
 
   // إرسال واتساب للغیاب
   const sendAbsenceWhatsApp = (student) => {
@@ -131,9 +175,16 @@ export default function QuizzesPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-base font-extrabold text-slate-800">الطلاب الغائبون اليوم</h2>
             <span className="text-xs bg-rose-50 text-rose-600 px-3 py-1 rounded-full font-bold">
-              {absentStudents.length} طلاب غائبين
+              {absentStudents.length === 0
+                ? 'لا يوجد غائبون'
+                : `${absentStudents.length} ${countLabel(absentStudents.length, 'طالب غائب', 'طالبان غائبان', 'طلاب غائبون', 'طالباً غائباً')}`}
             </span>
           </div>
+          {unmarkedCount > 0 && (
+            <p className="text-xs text-slate-400">
+              {unmarkedCount} {countLabel(unmarkedCount, 'طالب لم يُسجَّل حضوره', 'طالبان لم يُسجَّل حضورهما', 'طلاب لم يُسجَّل حضورهم', 'طالباً لم يُسجَّل حضورهم')} اليوم بعد — سجّل الحضور أولاً ليظهر هنا.
+            </p>
+          )}
           {absentStudents.length === 0 ? (
             <p className="text-center text-sm text-slate-400 py-8">لا توجد حالات غياب مسجلة اليوم</p>
           ) : (
@@ -164,7 +215,7 @@ export default function QuizzesPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-base font-extrabold text-slate-800">متابعة المصاريف المتأخرة</h2>
             <span className="text-xs bg-amber-50 text-amber-600 px-3 py-1 rounded-full font-bold">
-              {lateStudents.length} طلاب لم يدفعوا
+              {lateStudents.length} {countLabel(lateStudents.length, 'طالب لم يدفع', 'طالبان لم يدفعا', 'طلاب لم يدفعوا', 'طالباً لم يدفعوا')}
             </span>
           </div>
           {lateStudents.length === 0 ? (

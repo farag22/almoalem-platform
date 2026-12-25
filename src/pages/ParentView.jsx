@@ -66,7 +66,7 @@ export default function ParentView() {
       return
     }
 
-    const [att, pay, evals] = await Promise.all([
+    const [att, pay, evals, grp] = await Promise.all([
       supabase
         .from('attendance')
         .select('session_date, status')
@@ -74,7 +74,7 @@ export default function ParentView() {
         .order('session_date', { ascending: false }),
       supabase
         .from('payments')
-        .select('amount, is_paid, paid_at')
+        .select('amount, date, notes, created_at')
         .eq('student_id', student.id)
         .order('created_at', { ascending: false }),
       supabase
@@ -82,12 +82,27 @@ export default function ParentView() {
         .select('title, session_date, homework_status, score, max_score, note')
         .eq('student_id', student.id)
         .order('session_date', { ascending: false }),
+      student.group_id
+        ? supabase
+            .from('groups')
+            .select('group_name, subscription_type, monthly_price, session_price')
+            .eq('id', student.group_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
     ])
+
+    const group = grp?.data ?? null
+    const expectedFee = group
+      ? group.subscription_type === 'monthly'
+        ? Number(group.monthly_price || 0)
+        : Number(group.session_price || 0)
+      : 0
 
     setSearchedCode(code)
     setData({
       ...student,
-      group_name: 'المجموعة الدراسية',
+      group_name: group?.group_name || 'بدون مجموعة',
+      expected_fee: expectedFee,
       group_color: '#2547eb',
       teacher_name: 'المعلم',
       attendance: att.data ?? [],
@@ -127,9 +142,11 @@ export default function ParentView() {
   const totalRecords = data?.attendance?.length ?? 0
   const attendanceRate =
     totalRecords > 0 ? Math.round((presentCount / totalRecords) * 100) : 0
-  const totalPaid = data?.payments?.reduce((s, p) => s + (p.is_paid ? Number(p.amount) : 0), 0) ?? 0
-  const totalAmount = data?.payments?.reduce((s, p) => s + Number(p.amount), 0) ?? 0
-  const remaining = Math.max(0, totalAmount - totalPaid)
+  // نفس قاعدة صفحة المصاريف عند المعلم: أي دفعة مسجلة بـ«تم الدفع» تُحتسب مدفوعة
+  const totalPaid =
+    data?.payments?.reduce((s, p) => s + (p.notes === 'تم الدفع' ? Number(p.amount || 0) : 0), 0) ?? 0
+  const expectedFee = Number(data?.expected_fee || 0)
+  const remaining = Math.max(0, expectedFee - totalPaid)
 
   const evaluations = data?.evaluations ?? []
   const compliance = homeworkCompliance(evaluations)
@@ -217,8 +234,9 @@ export default function ParentView() {
                         {data.group_name}
                       </span>
                     </div>
-                    <p className="mt-2 text-[11px] font-bold tracking-wider text-slate-400" dir="ltr">
-                      {searchedCode}
+                    <p className="mt-2 flex items-center gap-2 text-[11px] font-bold tracking-wider text-slate-400">
+                      <span className="text-slate-500">كود الدخول</span>
+                      <span dir="ltr">{searchedCode}</span>
                     </p>
                   </div>
                 </div>
@@ -283,6 +301,9 @@ export default function ParentView() {
                     <p className="mt-1 text-lg font-extrabold text-rose-700">{fmtMoney(remaining)} ج.م</p>
                   </div>
                 </div>
+                <p className="mt-3 text-center text-xs font-semibold text-slate-500">
+                  إجمالي المستحق: {fmtMoney(expectedFee)} ج.م
+                </p>
               </section>
             </div>
 
@@ -421,16 +442,16 @@ export default function ParentView() {
                           <td className="td text-center">
                             <span
                               className={`badge ${
-                                p.is_paid
+                                p.notes === 'تم الدفع'
                                   ? 'bg-emerald-100 text-emerald-700'
                                   : 'bg-rose-100 text-rose-700'
                               }`}
                             >
-                              {p.is_paid ? 'مدفوع' : 'غير مدفوع'}
+                              {p.notes === 'تم الدفع' ? 'مدفوع' : 'غير مدفوع'}
                             </span>
                           </td>
                           <td className="td text-center text-xs text-slate-500">
-                            {p.paid_at ? fmtDate(p.paid_at) : '—'}
+                            {p.date ? fmtDate(p.date) : '—'}
                           </td>
                         </tr>
                       ))}

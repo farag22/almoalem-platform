@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import TeacherLogin from './pages/TeacherLogin'
 import ParentView from './pages/ParentView'
+import ResetPassword from './pages/ResetPassword'
 import DashboardLayout from './components/layout/DashboardLayout'
 import Dashboard from './pages/Dashboard'
 import GroupsPage from './pages/GroupsPage'
@@ -124,6 +125,7 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/teacher/login" element={<TeacherLogin />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/parent" element={<ParentView />} />
       <Route path="/parent/:code" element={<ParentView />} />
       <Route path="/student" element={<ParentView />} />
